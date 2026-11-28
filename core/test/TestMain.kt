@@ -38,6 +38,13 @@ fun main() {
     check("sanitize", Renamer.sanitize("a/b:c*d?e\"f<g>h|i") == "a b c d e f g h i", Renamer.sanitize("a/b:c*d?e\"f<g>h|i"))
     val rd = TagData(title = "Lemon", artist = "米津玄師", track = "3")
     check("pattern", Renamer.applyPattern("%track% - %title%", rd, "x") == "03 - Lemon")
+    val nf = TagData(title = "Lemon", artist = "LiSA", album = "LEO", track = "3/9")
+    check("name fields default", Renamer.nameFromFields(nf, listOf("track", "title")) == "03. Lemon")
+    check("name fields all", Renamer.nameFromFields(nf, Renamer.NAME_FIELDS) == "03. Lemon - LiSA - LEO")
+    check("name fields artist title", Renamer.nameFromFields(nf, listOf("artist", "title")) == "Lemon - LiSA")
+    check("name fields no track num", Renamer.nameFromFields(TagData(title = "Lemon"), listOf("track", "title")) == "Lemon")
+    check("name fields empty", Renamer.nameFromFields(TagData(), Renamer.NAME_FIELDS) == "")
+    check("nameFromTag same", Renamer.nameFromTag(nf) == "03. Lemon")
 
     // --- i18n ---
     check("lang resolve ja", Strings.resolve(null, "ja-JP") == "ja")

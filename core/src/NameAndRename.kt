@@ -113,11 +113,28 @@ object Renamer {
     )
 
     /** "01. Title" style base name built from applied tags; "" when there is no title. */
-    fun nameFromTag(d: TagData): String {
-        if (d.title.isBlank()) return ""
-        val n = d.track.substringBefore('/').trim().toIntOrNull()
-        val base = if (n != null) "%02d. %s".format(n, d.title) else d.title
-        return sanitize(base)
+    fun nameFromTag(d: TagData): String = nameFromFields(d, listOf("track", "title"))
+
+    /** The tag fields a file name can be built from, in name order. */
+    val NAME_FIELDS = listOf("track", "title", "artist", "album")
+
+    /**
+     * Builds a base file name from the chosen tag fields: the track
+     * becomes a "01. " prefix, the remaining fields join with " - ".
+     * Blank fields are skipped; "" when nothing usable remains.
+     */
+    fun nameFromFields(d: TagData, fields: List<String>): String {
+        var prefix = ""
+        if ("track" in fields) {
+            val n = d.track.substringBefore('/').trim().toIntOrNull()
+            if (n != null) prefix = "%02d. ".format(n)
+        }
+        val parts = ArrayList<String>()
+        if ("title" in fields && d.title.isNotBlank()) parts.add(d.title.trim())
+        if ("artist" in fields && d.artist.isNotBlank()) parts.add(d.artist.trim())
+        if ("album" in fields && d.album.isNotBlank()) parts.add(d.album.trim())
+        if (parts.isEmpty()) return ""
+        return sanitize(prefix + parts.joinToString(" - "))
     }
 
     /** Returns the new File, or null on collision/failure. Extension never changes. */

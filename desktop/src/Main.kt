@@ -1187,11 +1187,13 @@ fun applySearchTo(row: Row, label: String?, bulk: Boolean, onSkip: () -> Unit, o
             // Clear centred confirmation of what went in; offers the rename too.
             SwingUtilities.invokeLater {
                 val summary = buildString {
-                    append(newTag.title)
-                    if (newTag.artist.isNotBlank()) append("\n${newTag.artist}")
-                    if (newTag.album.isNotBlank()) append("\n${newTag.album}")
+                    append("${Strings.t("title")}: ${newTag.title}")
+                    if (newTag.artist.isNotBlank())
+                        append("\n${Strings.t("artist")}: ${newTag.artist}")
+                    if (newTag.album.isNotBlank())
+                        append("\n${Strings.t("album")}: ${newTag.album}")
                 }
-                val base = Renamer.nameFromTag(newTag)
+                val base = Renamer.nameFromFields(newTag, renameFieldsWin())
                 val newName = if (base.isBlank()) "" else "$base.${row.file.extension}"
                 if (newName.isBlank() || newName == row.file.name ||
                     java.io.File(row.file.parentFile, newName).exists()) {
@@ -1199,9 +1201,11 @@ fun applySearchTo(row: Row, label: String?, bulk: Boolean, onSkip: () -> Unit, o
                         JOptionPane.INFORMATION_MESSAGE)
                     done(); return@invokeLater
                 }
-                // The same offer with the track number stripped, when
-                // the tag-based name carries one and the result differs.
-                val strippedBase = Renamer.stripTrackPrefix(base)
+                // The same offer without the track number, when the
+                // chosen fields include it and the result differs.
+                val strippedBase = if ("track" in renameFieldsWin())
+                    Renamer.nameFromFields(newTag, renameFieldsWin() - "track")
+                    else base
                 val strippedName = if (strippedBase != base)
                     "$strippedBase.${row.file.extension}" else ""
                 val hasStrip = strippedName.isNotBlank() && strippedName != row.file.name &&
@@ -1790,6 +1794,16 @@ fun removedGenresWin(): List<String> =
 fun persistRemovedGenresWin(list: List<String>) =
     saveProp("removed_genres", GenreList.serialize(list))
 
+/** Tag fields used to build file names, in name order. */
+fun renameFieldsWin(): List<String> {
+    val saved = (loadProps().getProperty("rename_fields") ?: "").split(",")
+    val list = Renamer.NAME_FIELDS.filter { it in saved }
+    return list.ifEmpty { listOf("track", "title") }
+}
+
+fun persistRenameFieldsWin(list: List<String>) =
+    saveProp("rename_fields", list.joinToString(","))
+
 /**
  * The removed genres live on their own dialog (opened from the genre
  * picker): Restore all at the top, each genre with its own Restore
@@ -2053,8 +2067,36 @@ fun bulkRename() {
             for ((_, tf) in fields) tf.text = Renamer.stripTrackPrefix(tf.text)
         }
     }
+    val fromTagsBtn = JButton(Strings.t("rename_from_tags")).apply {
+        addActionListener {
+            val current = renameFieldsWin()
+            val boxes = Renamer.NAME_FIELDS.map { f ->
+                JCheckBox(Strings.t(f), f in current)
+            }
+            val col = JPanel().apply {
+                layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            }
+            for (b in boxes) col.add(b)
+            val res = JOptionPane.showConfirmDialog(frame, col,
+                Strings.t("rename_from_tags"), JOptionPane.OK_CANCEL_OPTION)
+            if (res == JOptionPane.OK_OPTION) {
+                val chosen = Renamer.NAME_FIELDS
+                    .filterIndexed { i, _ -> boxes[i].isSelected }
+                if (chosen.isNotEmpty()) {
+                    persistRenameFieldsWin(chosen)
+                    for ((row, tf) in fields) {
+                        val built = row.tag?.let {
+                            Renamer.nameFromFields(it, chosen)
+                        } ?: ""
+                        if (built.isNotBlank()) tf.text = built
+                    }
+                }
+            }
+        }
+    }
     val panel = JPanel(BorderLayout(6, 6))
-    panel.add(JPanel().apply { add(stripBtn) }, BorderLayout.NORTH)
+    panel.add(JPanel().apply { add(fromTagsBtn); add(stripBtn) },
+        BorderLayout.NORTH)
     panel.add(JScrollPane(form).apply { preferredSize = java.awt.Dimension(560, 320) },
         BorderLayout.CENTER)
     val res = JOptionPane.showConfirmDialog(frame, panel, Strings.t("rename"),

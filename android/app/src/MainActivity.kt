@@ -851,23 +851,26 @@ class MainActivity : Activity() {
      * is available, the same dialog offers the rename.
      */
     private fun showApplied(item: Item, newTag: TagData, done: () -> Unit) {
-        val base = Renamer.nameFromTag(newTag)
+        val base = Renamer.nameFromFields(newTag, renameFields())
         val newName = if (base.isBlank()) "" else "$base.${item.ext}"
         // A name another listed file already carries is not offered:
         // choosing it could only fail.
         fun taken(n: String) = n.isNotBlank() &&
             Items.list.any { it !== item && it.name.equals(n, ignoreCase = true) }
         val canRename = newName.isNotBlank() && newName != item.name && !taken(newName)
-        // The same offer with the track number stripped, when the
-        // tag-based name carries one and the result differs.
-        val strippedBase = Renamer.stripTrackPrefix(base)
+        // The same offer without the track number, when the chosen
+        // fields include it and the result differs.
+        val strippedBase = if ("track" in renameFields())
+            Renamer.nameFromFields(newTag, renameFields() - "track") else base
         val strippedName = if (strippedBase != base) "$strippedBase.${item.ext}" else ""
-        val hasStrip = strippedName.isNotBlank() && strippedName != item.name &&
-            !taken(strippedName)
+        val hasStrip = strippedBase != base && strippedName.isNotBlank() &&
+            strippedName != item.name && !taken(strippedName)
         val msg = buildString {
-            append(newTag.title)
-            if (newTag.artist.isNotBlank()) append("\n${newTag.artist}")
-            if (newTag.album.isNotBlank()) append("\n${newTag.album}")
+            append("${Strings.t("title")}: ${newTag.title}")
+            if (newTag.artist.isNotBlank())
+                append("\n${Strings.t("artist")}: ${newTag.artist}")
+            if (newTag.album.isNotBlank())
+                append("\n${Strings.t("album")}: ${newTag.album}")
             if (canRename || hasStrip) {
                 append("\n\n${Strings.t("ask_rename")}\n${item.name}")
                 if (canRename) append("\n→ $newName")
@@ -945,6 +948,46 @@ class MainActivity : Activity() {
 
     private fun persistRemovedGenres(list: List<String>) {
         prefs.edit().putString("removed_genres", GenreList.serialize(list)).apply()
+    }
+
+    /** Tag fields used to build file names, in name order. */
+    private fun renameFields(): List<String> {
+        val saved = (prefs.getString("rename_fields", "") ?: "").split(",")
+        val list = Renamer.NAME_FIELDS.filter { it in saved }
+        return list.ifEmpty { listOf("track", "title") }
+    }
+
+    private fun persistRenameFields(list: List<String>) {
+        prefs.edit().putString("rename_fields", list.joinToString(",")).apply()
+    }
+
+    /** Checkbox dialog for the tag fields a file name is built from. */
+    private fun pickRenameFields(onOk: (List<String>) -> Unit) {
+        val current = renameFields()
+        val boxes = Renamer.NAME_FIELDS.map { f ->
+            android.widget.CheckBox(this).apply {
+                text = Strings.t(f)
+                isChecked = f in current
+            }
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), 0)
+            for (b in boxes) addView(b)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(Strings.t("rename_from_tags"))
+            .setView(col)
+            .setPositiveButton(Strings.t("ok")) { _, _ ->
+                val chosen = Renamer.NAME_FIELDS
+                    .filterIndexed { i, _ -> boxes[i].isChecked }
+                if (chosen.isNotEmpty()) {
+                    persistRenameFields(chosen)
+                    onOk(chosen)
+                }
+            }
+            .setNegativeButton(Strings.t("cancel"), null)
+            .show()
     }
 
     private fun bulkEditSelected() {
@@ -1054,11 +1097,44 @@ class MainActivity : Activity() {
             layout.addView(row)
             fields.add(item to et)
         }
-        val scroll = android.widget.ScrollView(this).apply { addView(layout) }
+        // Action row above the fields: build every name from the
+        // chosen tag fields, or strip the leading track numbers.
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(20), dp(6), dp(20), 0)
+        }
+        btnRow.addView(Button(this).apply {
+            text = Strings.t("rename_from_tags")
+            Ui.styleButton(this, Ui.TEAL)
+            layoutParams = LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+            setOnClickListener {
+                pickRenameFields { chosen ->
+                    for ((item, et) in fields) {
+                        val built = item.tag?.let {
+                            Renamer.nameFromFields(it, chosen)
+                        } ?: ""
+                        if (built.isNotBlank()) et.setText(built)
+                    }
+                }
+            }
+        })
+        btnRow.addView(Button(this).apply {
+            text = Strings.t("strip_num")
+            Ui.styleButton(this, Ui.ORANGE)
+            layoutParams = LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                for ((_, et) in fields)
+                    et.setText(Renamer.stripTrackPrefix(et.text.toString()))
+            }
+        })
+        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        outer.addView(btnRow)
+        outer.addView(android.widget.ScrollView(this).apply { addView(layout) })
         val dlg = AlertDialog.Builder(this)
             .setTitle(Strings.t("rename"))
-            .setView(scroll)
-            .setNeutralButton(Strings.t("strip_num"), null)
+            .setView(outer)
             .setPositiveButton(Strings.t("apply")) { _, _ ->
                 // Decide the targets here, while the fields still exist.
                 var failed = 0
@@ -1111,12 +1187,6 @@ class MainActivity : Activity() {
             .setNegativeButton(Strings.t("cancel"), null)
             .create()
         dlg.show()
-        // The strip button rewrites every field in place (a preview the
-        // user can still edit) instead of closing the dialog.
-        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-            for ((_, et) in fields)
-                et.setText(Renamer.stripTrackPrefix(et.text.toString()))
-        }
     }
 
     private fun undoSelected() {
