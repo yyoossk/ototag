@@ -916,7 +916,9 @@ class MainActivity : Activity() {
         } else {
             b.setPositiveButton(Strings.t("ok")) { _, _ -> done() }
         }
-        b.show()
+        val appliedDlg = b.show()
+        appliedDlg.findViewById<android.widget.TextView>(android.R.id.message)
+            ?.textSize = 18f
     }
 
     private var selectAllBtn: Button? = null

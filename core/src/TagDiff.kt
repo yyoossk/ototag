@@ -9,7 +9,13 @@ object TagDiff {
     fun lines(old: TagData, new: TagData): List<String> {
         val out = ArrayList<String>()
         fun f(labelKey: String, o: String, n: String) {
-            if (o != n) out.add("${Strings.t(labelKey)}: ${o.ifBlank { "—" }} → ${n.ifBlank { "—" }}")
+            if (o == n) return
+            // Field name on its own line, then before/after on separate
+            // lines: one-line "old -> new" wrapped mid-value and was
+            // hard to read on long values.
+            out.add(Strings.t(labelKey))
+            out.add("  ${Strings.t("before")}: ${o.ifBlank { "—" }}")
+            out.add("  ${Strings.t("after")}: ${n.ifBlank { "—" }}")
         }
         f("title", old.title, new.title)
         f("artist", old.artist, new.artist)
@@ -19,9 +25,9 @@ object TagDiff {
         fun num(v: String, tot: String) =
             if (tot.isBlank()) v else "$v/$tot"
         if (old.track != new.track || old.trackTotal != new.trackTotal)
-            out.add("${Strings.t("track")}: ${num(old.track, old.trackTotal)} → ${num(new.track, new.trackTotal)}")
+            f("track", num(old.track, old.trackTotal), num(new.track, new.trackTotal))
         if (old.disc != new.disc || old.discTotal != new.discTotal)
-            out.add("${Strings.t("disc")}: ${num(old.disc, old.discTotal)} → ${num(new.disc, new.discTotal)}")
+            f("disc", num(old.disc, old.discTotal), num(new.disc, new.discTotal))
         f("genre", old.genre, new.genre)
         f("composer", old.composer, new.composer)
         f("comment", old.comment, new.comment)

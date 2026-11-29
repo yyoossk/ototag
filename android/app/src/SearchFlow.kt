@@ -733,6 +733,11 @@ object SearchFlow {
                 else lines.joinToString("\n"))
             .setPositiveButton(Strings.t("apply")) { _, _ -> onPicked(built) }
             .setNegativeButton(Strings.t("cancel")) { _, _ -> onSkip?.invoke() }
-            .show()
+            .show().also { dlg ->
+                // Larger message text: the before/after list must be
+                // easy to read even with long values.
+                dlg.findViewById<android.widget.TextView>(android.R.id.message)
+                    ?.textSize = 18f
+            }
     }
 }

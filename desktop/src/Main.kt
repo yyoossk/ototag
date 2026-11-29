@@ -799,7 +799,8 @@ fun searchAndPick(
                                     val lines = TagDiff.lines(old, merged)
                                     val msg = if (lines.isEmpty()) Strings.t("no_change")
                                         else lines.joinToString("\n")
-                                    val okDiff = JOptionPane.showConfirmDialog(frame, msg,
+                                    val okDiff = JOptionPane.showConfirmDialog(frame,
+                                        bigTextPane(msg),
                                         Strings.t("diff_title"), JOptionPane.OK_CANCEL_OPTION)
                                     if (okDiff == JOptionPane.OK_OPTION) onPicked(t)
                                     else onSkip?.invoke()
@@ -1197,8 +1198,8 @@ fun applySearchTo(row: Row, label: String?, bulk: Boolean, onSkip: () -> Unit, o
                 val newName = if (base.isBlank()) "" else "$base.${row.file.extension}"
                 if (newName.isBlank() || newName == row.file.name ||
                     java.io.File(row.file.parentFile, newName).exists()) {
-                    JOptionPane.showMessageDialog(frame, summary, Strings.t("applied"),
-                        JOptionPane.INFORMATION_MESSAGE)
+                    JOptionPane.showMessageDialog(frame, bigTextPane(summary),
+                        Strings.t("applied"), JOptionPane.INFORMATION_MESSAGE)
                     done(); return@invokeLater
                 }
                 // The same offer without the track number, when the
@@ -1228,7 +1229,7 @@ fun applySearchTo(row: Row, label: String?, bulk: Boolean, onSkip: () -> Unit, o
                     val opts = arrayOf(Strings.t("rename"),
                         Strings.t("rename_no_num"), Strings.t("keep_name"))
                     val pick = JOptionPane.showOptionDialog(frame,
-                        "$summary\n\n${Strings.t("ask_rename")}\n${row.file.name}\n→ $newName\n→ $strippedName",
+                        bigTextPane("$summary\n\n${Strings.t("ask_rename")}\n${row.file.name}\n→ $newName\n→ $strippedName"),
                         Strings.t("applied"), JOptionPane.DEFAULT_OPTION,
                         JOptionPane.QUESTION_MESSAGE, null, opts, opts[0])
                     when (pick) {
@@ -1238,7 +1239,7 @@ fun applySearchTo(row: Row, label: String?, bulk: Boolean, onSkip: () -> Unit, o
                     }
                 } else {
                     val res = JOptionPane.showConfirmDialog(frame,
-                        "$summary\n\n${Strings.t("ask_rename")}\n${row.file.name}\n→ $newName",
+                        bigTextPane("$summary\n\n${Strings.t("ask_rename")}\n${row.file.name}\n→ $newName"),
                         Strings.t("applied"), JOptionPane.YES_NO_OPTION)
                     if (res == JOptionPane.YES_OPTION) doRename(base) else done()
                 }
@@ -1706,7 +1707,8 @@ class EditDialog(private val row: Row) : JDialog(frame, row.file.name, true) {
         if (nameChanges)
             lines.add("${Strings.t("filename")}: ${row.file.name} \u2192 $newBase.${row.file.extension}")
         if (lines.isNotEmpty()) {
-            val res = JOptionPane.showConfirmDialog(this, lines.joinToString("\n"),
+            val res = JOptionPane.showConfirmDialog(this,
+                bigTextPane(lines.joinToString("\n")),
                 Strings.t("diff_title"), JOptionPane.OK_CANCEL_OPTION)
             if (res != JOptionPane.OK_OPTION) return
         }
@@ -1803,6 +1805,22 @@ fun renameFieldsWin(): List<String> {
 
 fun persistRenameFieldsWin(list: List<String>) =
     saveProp("rename_fields", list.joinToString(","))
+
+/** Read-only text block with a larger font, for confirmation dialogs. */
+fun bigTextPane(msg: String): JScrollPane {
+    val ta = JTextArea(msg).apply {
+        isEditable = false
+        font = font.deriveFont(16f)
+        lineWrap = true
+        wrapStyleWord = true
+    }
+    val lineCount = msg.count { it == '\n' } + 1
+    return JScrollPane(ta).apply {
+        preferredSize = java.awt.Dimension(560,
+            (lineCount * 26 + 24).coerceIn(90, 440))
+        border = BorderFactory.createEmptyBorder()
+    }
+}
 
 /**
  * The removed genres live on their own dialog (opened from the genre

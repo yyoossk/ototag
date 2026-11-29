@@ -492,9 +492,10 @@ fun main() {
         val new = TagData(title = "New", artist = "A", album = "X", track = "3",
             trackTotal = "12", cover = byteArrayOf(1, 2, 3))
         val lines = TagDiff.lines(old, new)
-        check("diff lines", lines.size == 3 &&
-            lines.any { it.contains("Old") && it.contains("New") } &&
-            lines.any { it.startsWith(Strings.t("track")) } &&
+        check("diff lines", lines.size == 7 &&
+            lines.any { it.contains(Strings.t("before")) && it.contains("Old") } &&
+            lines.any { it.contains(Strings.t("after")) && it.contains("New") } &&
+            lines.any { it == Strings.t("track") } &&
             lines.any { it.startsWith(Strings.t("cover")) }, lines.toString())
         check("diff none", TagDiff.lines(old, old.copy()).isEmpty())
     }

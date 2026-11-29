@@ -669,7 +669,10 @@ class EditActivity : Activity() {
             .setMessage(lines.joinToString("\n"))
             .setPositiveButton(Strings.t("apply")) { _, _ -> doSave(it, d, newBase) }
             .setNegativeButton(Strings.t("cancel"), null)
-            .show()
+            .show().also { dlg ->
+                dlg.findViewById<android.widget.TextView>(android.R.id.message)
+                    ?.textSize = 18f
+            }
     }
 
     private fun doSave(it: Item, d: TagData, newBase: String) {
