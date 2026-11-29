@@ -865,21 +865,74 @@ class MainActivity : Activity() {
         val strippedName = if (strippedBase != base) "$strippedBase.${item.ext}" else ""
         val hasStrip = strippedBase != base && strippedName.isNotBlank() &&
             strippedName != item.name && !taken(strippedName)
+        // Even when the remembered fields reproduce the current name,
+        // other fields could still rename the file: offer the dialog
+        // whenever any field combination could change the name.
+        val anyBase = Renamer.nameFromFields(newTag, Renamer.NAME_FIELDS)
+        val anyName = if (anyBase.isBlank()) "" else "$anyBase.${item.ext}"
+        val offer = canRename || hasStrip ||
+            (anyName.isNotBlank() && anyName != item.name && !taken(anyName))
         val msg = buildString {
             append("${Strings.t("title")}: ${newTag.title}")
             if (newTag.artist.isNotBlank())
                 append("\n${Strings.t("artist")}: ${newTag.artist}")
             if (newTag.album.isNotBlank())
                 append("\n${Strings.t("album")}: ${newTag.album}")
-            if (canRename || hasStrip) {
+            if (offer) {
                 append("\n\n${Strings.t("ask_rename")}\n${item.name}")
                 if (canRename) append("\n→ $newName")
                 if (hasStrip) append("\n→ $strippedName")
             }
         }
+        // The actions live in the view itself: a standard dialog has
+        // only three button slots, and this one needs four choices.
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(10), dp(24), dp(18))
+        }
+        col.addView(TextView(this).apply {
+            text = msg
+            textSize = 18f
+        })
+        var dlg: AlertDialog? = null
+        fun actBtn(label: String, color: Int, act: () -> Unit) {
+            col.addView(Button(this).apply {
+                text = label
+                Ui.styleButton(this, color)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(10) }
+                setOnClickListener { dlg?.dismiss(); act() }
+            })
+        }
+        fun doRename(target: String) {
+            thread {
+                SafStore.rename(this, item, target)
+                runOnUiThread { adapter.notifyDataSetChanged(); done() }
+            }
+        }
+        if (offer) {
+            if (canRename)
+                actBtn(Strings.t("rename"), Ui.TEAL) { doRename(newName) }
+            if (hasStrip)
+                actBtn(Strings.t("rename_no_num"), Ui.ORANGE) { doRename(strippedName) }
+            actBtn(Strings.t("rename_from_tags"), Ui.MAGENTA) {
+                pickRenameFields { chosen ->
+                    val built = Renamer.nameFromFields(newTag, chosen)
+                    val builtName = if (built.isBlank()) "" else "$built.${item.ext}"
+                    if (builtName.isNotBlank() && builtName != item.name &&
+                        !taken(builtName)) doRename(builtName)
+                    else showApplied(item, newTag, done)
+                }
+            }
+            actBtn(Strings.t("keep_name"), Ui.ORANGE) { done() }
+        } else {
+            actBtn(Strings.t("ok"), Ui.TEAL) { done() }
+        }
         val b = AlertDialog.Builder(this)
             .setTitle(Strings.t("applied"))
-            .setMessage(msg)
+            .setView(col)
             .setCancelable(false)
         newTag.cover?.let { bytes ->
             try {
@@ -895,30 +948,7 @@ class MainActivity : Activity() {
                 if (bmp != null) b.setIcon(android.graphics.drawable.BitmapDrawable(resources, bmp))
             } catch (e: Exception) { }
         }
-        if (canRename || hasStrip) {
-            if (canRename) {
-                b.setPositiveButton(Strings.t("rename")) { _, _ ->
-                    thread {
-                        SafStore.rename(this, item, newName)
-                        runOnUiThread { adapter.notifyDataSetChanged(); done() }
-                    }
-                }
-            }
-            if (hasStrip) {
-                b.setNeutralButton(Strings.t("rename_no_num")) { _, _ ->
-                    thread {
-                        SafStore.rename(this, item, strippedName)
-                        runOnUiThread { adapter.notifyDataSetChanged(); done() }
-                    }
-                }
-            }
-            b.setNegativeButton(Strings.t("keep_name")) { _, _ -> done() }
-        } else {
-            b.setPositiveButton(Strings.t("ok")) { _, _ -> done() }
-        }
-        val appliedDlg = b.show()
-        appliedDlg.findViewById<android.widget.TextView>(android.R.id.message)
-            ?.textSize = 18f
+        dlg = b.show()
     }
 
     private var selectAllBtn: Button? = null

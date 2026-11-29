@@ -1196,12 +1196,10 @@ fun applySearchTo(row: Row, label: String?, bulk: Boolean, onSkip: () -> Unit, o
                 }
                 val base = Renamer.nameFromFields(newTag, renameFieldsWin())
                 val newName = if (base.isBlank()) "" else "$base.${row.file.extension}"
-                if (newName.isBlank() || newName == row.file.name ||
-                    java.io.File(row.file.parentFile, newName).exists()) {
-                    JOptionPane.showMessageDialog(frame, bigTextPane(summary),
-                        Strings.t("applied"), JOptionPane.INFORMATION_MESSAGE)
-                    done(); return@invokeLater
-                }
+                fun nameTaken(n: String) = n.isNotBlank() &&
+                    java.io.File(row.file.parentFile, n).exists()
+                val canRename = newName.isNotBlank() && newName != row.file.name &&
+                    !nameTaken(newName)
                 // The same offer without the track number, when the
                 // chosen fields include it and the result differs.
                 val strippedBase = if ("track" in renameFieldsWin())
@@ -1209,8 +1207,21 @@ fun applySearchTo(row: Row, label: String?, bulk: Boolean, onSkip: () -> Unit, o
                     else base
                 val strippedName = if (strippedBase != base)
                     "$strippedBase.${row.file.extension}" else ""
-                val hasStrip = strippedName.isNotBlank() && strippedName != row.file.name &&
-                    !java.io.File(row.file.parentFile, strippedName).exists()
+                val hasStrip = strippedBase != base && strippedName.isNotBlank() &&
+                    strippedName != row.file.name && !nameTaken(strippedName)
+                // Offer the dialog whenever any field combination
+                // could change the name.
+                val anyBase = Renamer.nameFromFields(newTag, Renamer.NAME_FIELDS)
+                val anyName = if (anyBase.isBlank()) ""
+                    else "$anyBase.${row.file.extension}"
+                val offer = canRename || hasStrip ||
+                    (anyName.isNotBlank() && anyName != row.file.name &&
+                        !nameTaken(anyName))
+                if (!offer) {
+                    JOptionPane.showMessageDialog(frame, bigTextPane(summary),
+                        Strings.t("applied"), JOptionPane.INFORMATION_MESSAGE)
+                    done(); return@invokeLater
+                }
                 fun doRename(useBase: String) {
                     thread {
                         val renamed = Renamer.rename(row.file, useBase)
@@ -1225,23 +1236,47 @@ fun applySearchTo(row: Row, label: String?, bulk: Boolean, onSkip: () -> Unit, o
                         done()
                     }
                 }
+                // Choices: rename with the remembered fields, rename
+                // without the number, build from tags (pick the fields
+                // now), or keep the name.
+                val labels = ArrayList<String>()
+                val bases = ArrayList<String?>()
+                if (canRename) {
+                    labels.add(Strings.t("rename")); bases.add(base)
+                }
                 if (hasStrip) {
-                    val opts = arrayOf(Strings.t("rename"),
-                        Strings.t("rename_no_num"), Strings.t("keep_name"))
-                    val pick = JOptionPane.showOptionDialog(frame,
-                        bigTextPane("$summary\n\n${Strings.t("ask_rename")}\n${row.file.name}\n→ $newName\n→ $strippedName"),
-                        Strings.t("applied"), JOptionPane.DEFAULT_OPTION,
-                        JOptionPane.QUESTION_MESSAGE, null, opts, opts[0])
-                    when (pick) {
-                        0 -> doRename(base)
-                        1 -> doRename(strippedBase)
-                        else -> done()
+                    labels.add(Strings.t("rename_no_num")); bases.add(strippedBase)
+                }
+                labels.add(Strings.t("rename_from_tags")); bases.add(null)
+                labels.add(Strings.t("keep_name")); bases.add(null)
+                val msgText = buildString {
+                    append(summary)
+                    append("\n\n${Strings.t("ask_rename")}\n${row.file.name}")
+                    if (canRename) append("\n→ $newName")
+                    if (hasStrip) append("\n→ $strippedName")
+                }
+                val pick = JOptionPane.showOptionDialog(frame,
+                    bigTextPane(msgText), Strings.t("applied"),
+                    JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE,
+                    null, labels.toTypedArray(), labels[0])
+                val pickedBase = if (pick in bases.indices) bases[pick] else null
+                when {
+                    pick !in labels.indices -> done()
+                    labels[pick] == Strings.t("keep_name") -> done()
+                    labels[pick] == Strings.t("rename_from_tags") -> {
+                        val chosen = pickRenameFieldsWin()
+                        val built = chosen?.let {
+                            Renamer.nameFromFields(newTag, it)
+                        } ?: ""
+                        val builtName = if (built.isBlank()) ""
+                            else "$built.${row.file.extension}"
+                        if (builtName.isNotBlank() &&
+                            builtName != row.file.name && !nameTaken(builtName))
+                            doRename(built)
+                        else done()
                     }
-                } else {
-                    val res = JOptionPane.showConfirmDialog(frame,
-                        bigTextPane("$summary\n\n${Strings.t("ask_rename")}\n${row.file.name}\n→ $newName"),
-                        Strings.t("applied"), JOptionPane.YES_NO_OPTION)
-                    if (res == JOptionPane.YES_OPTION) doRename(base) else done()
+                    pickedBase != null -> doRename(pickedBase)
+                    else -> done()
                 }
             }
                 }
@@ -1806,6 +1841,25 @@ fun renameFieldsWin(): List<String> {
 fun persistRenameFieldsWin(list: List<String>) =
     saveProp("rename_fields", list.joinToString(","))
 
+/** Checkbox dialog for the tag fields a file name is built from.
+ *  Returns the chosen fields (and remembers them), or null. */
+fun pickRenameFieldsWin(): List<String>? {
+    val current = renameFieldsWin()
+    val boxes = Renamer.NAME_FIELDS.map { f ->
+        JCheckBox(Strings.t(f), f in current)
+    }
+    val col = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+    for (b in boxes) col.add(b)
+    val res = JOptionPane.showConfirmDialog(frame, col,
+        Strings.t("rename_from_tags"), JOptionPane.OK_CANCEL_OPTION)
+    if (res != JOptionPane.OK_OPTION) return null
+    val chosen = Renamer.NAME_FIELDS
+        .filterIndexed { i, _ -> boxes[i].isSelected }
+    if (chosen.isEmpty()) return null
+    persistRenameFieldsWin(chosen)
+    return chosen
+}
+
 /** Read-only text block with a larger font, for confirmation dialogs. */
 fun bigTextPane(msg: String): JScrollPane {
     val ta = JTextArea(msg).apply {
@@ -2087,28 +2141,12 @@ fun bulkRename() {
     }
     val fromTagsBtn = JButton(Strings.t("rename_from_tags")).apply {
         addActionListener {
-            val current = renameFieldsWin()
-            val boxes = Renamer.NAME_FIELDS.map { f ->
-                JCheckBox(Strings.t(f), f in current)
-            }
-            val col = JPanel().apply {
-                layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            }
-            for (b in boxes) col.add(b)
-            val res = JOptionPane.showConfirmDialog(frame, col,
-                Strings.t("rename_from_tags"), JOptionPane.OK_CANCEL_OPTION)
-            if (res == JOptionPane.OK_OPTION) {
-                val chosen = Renamer.NAME_FIELDS
-                    .filterIndexed { i, _ -> boxes[i].isSelected }
-                if (chosen.isNotEmpty()) {
-                    persistRenameFieldsWin(chosen)
-                    for ((row, tf) in fields) {
-                        val built = row.tag?.let {
-                            Renamer.nameFromFields(it, chosen)
-                        } ?: ""
-                        if (built.isNotBlank()) tf.text = built
-                    }
-                }
+            val chosen = pickRenameFieldsWin() ?: return@addActionListener
+            for ((row, tf) in fields) {
+                val built = row.tag?.let {
+                    Renamer.nameFromFields(it, chosen)
+                } ?: ""
+                if (built.isNotBlank()) tf.text = built
             }
         }
     }
