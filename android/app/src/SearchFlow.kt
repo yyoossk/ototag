@@ -726,18 +726,71 @@ object SearchFlow {
     ) {
         val old = currentTag ?: TagData()
         val merged = if (built.partial) built.mergedOver(old) else built
-        val lines = com.yyoo.ototag.core.TagDiff.lines(old, merged)
+        val changes = com.yyoo.ototag.core.TagDiff.changes(old, merged)
+        if (changes.isEmpty()) {
+            AlertDialog.Builder(activity)
+                .setTitle(Strings.t("diff_title"))
+                .setMessage(Strings.t("no_change"))
+                .setPositiveButton(Strings.t("apply")) { _, _ -> onPicked(built) }
+                .setNegativeButton(Strings.t("cancel")) { _, _ -> onSkip?.invoke() }
+                .show()
+            return
+        }
+        // Per-field pick: the checkbox sits on the "After" line, so
+        // unticking a change keeps the current (Before) value.
+        val d = { v: Int -> (v * activity.resources.displayMetrics.density).toInt() }
+        val col = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(d(20), d(8), d(20), d(4))
+        }
+        col.addView(TextView(activity).apply {
+            text = Strings.t("pick_changes")
+            textSize = 15f
+        })
+        val boxes = ArrayList<android.widget.CheckBox>()
+        for (c in changes) {
+            if (c.key == "cover" || c.key == "lyrics") {
+                val cb = android.widget.CheckBox(activity).apply {
+                    text = "${Strings.t(c.key)}: ${Strings.t("changed")}"
+                    isChecked = true
+                    textSize = 17f
+                }
+                boxes.add(cb)
+                col.addView(cb)
+            } else {
+                col.addView(TextView(activity).apply {
+                    text = Strings.t(c.key)
+                    textSize = 17f
+                    setPadding(0, d(10), 0, 0)
+                })
+                col.addView(TextView(activity).apply {
+                    text = "  ${Strings.t("before")}: ${c.before.ifBlank { "—" }}"
+                    textSize = 16f
+                })
+                val cb = android.widget.CheckBox(activity).apply {
+                    text = "${Strings.t("after")}: ${c.after.ifBlank { "—" }}"
+                    isChecked = true
+                    textSize = 16f
+                }
+                boxes.add(cb)
+                col.addView(cb)
+            }
+        }
+        val scroll = android.widget.ScrollView(activity).apply { addView(col) }
         AlertDialog.Builder(activity)
             .setTitle(Strings.t("diff_title"))
-            .setMessage(if (lines.isEmpty()) Strings.t("no_change")
-                else lines.joinToString("\n"))
-            .setPositiveButton(Strings.t("apply")) { _, _ -> onPicked(built) }
-            .setNegativeButton(Strings.t("cancel")) { _, _ -> onSkip?.invoke() }
-            .show().also { dlg ->
-                // Larger message text: the before/after list must be
-                // easy to read even with long values.
-                dlg.findViewById<android.widget.TextView>(android.R.id.message)
-                    ?.textSize = 18f
+            .setView(scroll)
+            .setPositiveButton(Strings.t("apply")) { _, _ ->
+                val picked = changes
+                    .filterIndexed { i, _ -> boxes[i].isChecked }
+                    .map { it.key }.toSet()
+                val filtered = com.yyoo.ototag.core.TagDiff
+                    .applyChanges(old, merged, changes, picked)
+                // The merge is resolved here; downstream writes as-is.
+                filtered.partial = false
+                onPicked(filtered)
             }
+            .setNegativeButton(Strings.t("cancel")) { _, _ -> onSkip?.invoke() }
+            .show()
     }
 }

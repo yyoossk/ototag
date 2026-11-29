@@ -498,6 +498,17 @@ fun main() {
             lines.any { it == Strings.t("track") } &&
             lines.any { it.startsWith(Strings.t("cover")) }, lines.toString())
         check("diff none", TagDiff.lines(old, old.copy()).isEmpty())
+        val chs = TagDiff.changes(old, new)
+        check("changes keys", chs.map { it.key } == listOf("title", "track", "cover"),
+            chs.toString())
+        val onlyTrack = TagDiff.applyChanges(old, new, chs, setOf("track"))
+        check("applyChanges unpicked kept", onlyTrack.title == "Old" &&
+            onlyTrack.track == "3" && onlyTrack.trackTotal == "12" &&
+            onlyTrack.cover == null)
+        val allPicked = TagDiff.applyChanges(old, new, chs,
+            setOf("title", "track", "cover"))
+        check("applyChanges picked taken", allPicked.title == "New" &&
+            allPicked.cover != null)
     }
 
     // --- backup size + delete-all (settings) ---

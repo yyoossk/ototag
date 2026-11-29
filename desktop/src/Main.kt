@@ -796,14 +796,34 @@ fun searchAndPick(
                                     // Pre-apply preview of what will change.
                                     val old = tag ?: TagData()
                                     val merged = if (t.partial) t.mergedOver(old) else t
-                                    val lines = TagDiff.lines(old, merged)
-                                    val msg = if (lines.isEmpty()) Strings.t("no_change")
-                                        else lines.joinToString("\n")
-                                    val okDiff = JOptionPane.showConfirmDialog(frame,
-                                        bigTextPane(msg),
-                                        Strings.t("diff_title"), JOptionPane.OK_CANCEL_OPTION)
-                                    if (okDiff == JOptionPane.OK_OPTION) onPicked(t)
-                                    else onSkip?.invoke()
+                                    val changes = TagDiff.changes(old, merged)
+                                    if (changes.isEmpty()) {
+                                        val okDiff = JOptionPane.showConfirmDialog(frame,
+                                            bigTextPane(Strings.t("no_change")),
+                                            Strings.t("diff_title"),
+                                            JOptionPane.OK_CANCEL_OPTION)
+                                        if (okDiff == JOptionPane.OK_OPTION)
+                                            onPicked(t)
+                                        else onSkip?.invoke()
+                                    } else {
+                                        val (pane, boxes) = diffPickPanel(changes)
+                                        val okDiff = JOptionPane.showConfirmDialog(frame,
+                                            pane, Strings.t("diff_title"),
+                                            JOptionPane.OK_CANCEL_OPTION)
+                                        if (okDiff == JOptionPane.OK_OPTION) {
+                                            val picked = changes
+                                                .filterIndexed { i, _ ->
+                                                    boxes[i].isSelected }
+                                                .map { it.key }.toSet()
+                                            val filtered = TagDiff
+                                                .applyChanges(old, merged,
+                                                    changes, picked)
+                                            // The merge is resolved here;
+                                            // downstream writes as-is.
+                                            filtered.partial = false
+                                            onPicked(filtered)
+                                        } else onSkip?.invoke()
+                                    }
                                 }
                             } catch (e: Exception) {
                                 SwingUtilities.invokeLater { wp.dispose() }
@@ -1741,25 +1761,40 @@ class EditDialog(private val row: Row) : JDialog(frame, row.file.name, true) {
         // decodes and re-encodes the image — not EDT work).
         val d = collected
         val newBase = Renamer.sanitize(fields["filename"]?.text ?: "")
-        // Pre-save preview: the same change list the search flow shows.
-        val lines = ArrayList(TagDiff.lines(original, d))
+        // Pre-save preview with the same per-field pick as the
+        // search flow: unticking a change keeps the original value.
+        val changes = TagDiff.changes(original, d)
         val nameChanges = newBase.isNotBlank() && newBase != row.file.nameWithoutExtension
-        if (nameChanges)
-            lines.add("${Strings.t("filename")}: ${row.file.name} \u2192 $newBase.${row.file.extension}")
-        if (lines.isNotEmpty()) {
+        val nameLine = if (nameChanges)
+            "${Strings.t("filename")}: ${row.file.name} \u2192 $newBase.${row.file.extension}"
+            else ""
+        var useTag = d
+        if (changes.isEmpty() && nameChanges) {
             val res = JOptionPane.showConfirmDialog(this,
-                bigTextPane(lines.joinToString("\n")),
+                bigTextPane(nameLine),
                 Strings.t("diff_title"), JOptionPane.OK_CANCEL_OPTION)
             if (res != JOptionPane.OK_OPTION) return
+        } else if (changes.isNotEmpty()) {
+            val (pane, boxes) = diffPickPanel(changes, nameLine)
+            val res = JOptionPane.showConfirmDialog(this, pane,
+                Strings.t("diff_title"), JOptionPane.OK_CANCEL_OPTION)
+            if (res != JOptionPane.OK_OPTION) return
+            val picked = changes
+                .filterIndexed { i, _ -> boxes[i].isSelected }
+                .map { it.key }.toSet()
+            useTag = TagDiff.applyChanges(original, d, changes, picked)
         }
         thread {
             var fail: String? = null
             try {
                 // The size cap applies only to a cover replaced in this
-                // editor; the file's own cover passes through untouched.
-                val capped = if (coverChanged && d.cover != null)
-                    d.copy(cover = capCoverBytes(d.cover, coverCapPx()))
-                else d
+                // editor; the file's own cover passes through untouched
+                // (including when the preview kept it over a replacement).
+                val keptOriginal = useTag.cover != null && original.cover != null &&
+                    useTag.cover.contentEquals(original.cover)
+                val capped = if (coverChanged && useTag.cover != null && !keptOriginal)
+                    useTag.copy(cover = capCoverBytes(useTag.cover, coverCapPx()))
+                else useTag
                 // An untouched cover is re-read from the file now: the
                 // dialog only ever held a small preview of it.
                 val toWrite = if (!coverChanged && !coverRemoved) {
@@ -1863,6 +1898,45 @@ fun pickRenameFieldsWin(): List<String>? {
     if (chosen.isEmpty()) return null
     persistRenameFieldsWin(chosen)
     return chosen
+}
+
+/**
+ * Per-field pick panel for the change preview: the checkbox sits on
+ * the "After" line, so unticking a change keeps the Before value.
+ * Returns the scroll pane and its checkboxes (aligned with [changes]).
+ */
+fun diffPickPanel(changes: List<TagDiff.Change>, footer: String = ""):
+    Pair<JScrollPane, List<JCheckBox>> {
+    val panel = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+    panel.add(JLabel(Strings.t("pick_changes")).apply {
+        font = font.deriveFont(14f)
+    })
+    val boxes = ArrayList<JCheckBox>()
+    for (c in changes) {
+        if (c.key == "cover" || c.key == "lyrics") {
+            val cb = JCheckBox("${Strings.t(c.key)}: ${Strings.t("changed")}", true)
+                .apply { font = font.deriveFont(16f) }
+            boxes.add(cb); panel.add(cb)
+        } else {
+            panel.add(JLabel(Strings.t(c.key)).apply {
+                font = font.deriveFont(java.awt.Font.BOLD, 16f)
+            })
+            panel.add(JLabel("  ${Strings.t("before")}: ${c.before.ifBlank { "—" }}")
+                .apply { font = font.deriveFont(15f) })
+            val cb = JCheckBox(
+                "${Strings.t("after")}: ${c.after.ifBlank { "—" }}", true)
+                .apply { font = font.deriveFont(15f) }
+            boxes.add(cb); panel.add(cb)
+        }
+    }
+    if (footer.isNotBlank())
+        panel.add(JLabel(footer).apply { font = font.deriveFont(15f) })
+    val scroll = JScrollPane(panel).apply {
+        preferredSize = java.awt.Dimension(580,
+            (changes.size * 80 + 56).coerceIn(150, 470))
+        border = BorderFactory.createEmptyBorder()
+    }
+    return scroll to boxes
 }
 
 /** Read-only text block with a larger font, for confirmation dialogs. */

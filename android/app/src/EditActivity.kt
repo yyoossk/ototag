@@ -669,21 +669,77 @@ class EditActivity : Activity() {
                 getSharedPreferences("ototag", MODE_PRIVATE).getInt("cover_cap", 0)))
         else collected
         val newBase = Renamer.sanitize(filenameInput.text.toString())
-        // Pre-save preview: the same change list the search flow shows.
-        val lines = ArrayList(TagDiff.lines(original, d))
+        // Pre-save preview with the same per-field pick as the
+        // search flow: unticking a change keeps the original value.
+        val changes = TagDiff.changes(original, d)
         val nameChanges = newBase.isNotBlank() && newBase != it.name.substringBeforeLast('.')
+        if (changes.isEmpty() && !nameChanges) { doSave(it, d, newBase); return }
+        if (changes.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle(Strings.t("diff_title"))
+                .setMessage("${Strings.t("filename")}: ${it.name} → $newBase.${it.ext}")
+                .setPositiveButton(Strings.t("apply")) { _, _ -> doSave(it, d, newBase) }
+                .setNegativeButton(Strings.t("cancel"), null)
+                .show()
+            return
+        }
+        val dpf = { v: Int -> (v * resources.displayMetrics.density).toInt() }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpf(20), dpf(8), dpf(20), dpf(4))
+        }
+        col.addView(TextView(this).apply {
+            text = Strings.t("pick_changes")
+            textSize = 15f
+        })
+        val boxes = ArrayList<CheckBox>()
+        for (c in changes) {
+            if (c.key == "cover" || c.key == "lyrics") {
+                val cb = CheckBox(this).apply {
+                    text = "${Strings.t(c.key)}: ${Strings.t("changed")}"
+                    isChecked = true
+                    textSize = 17f
+                }
+                boxes.add(cb)
+                col.addView(cb)
+            } else {
+                col.addView(TextView(this).apply {
+                    text = Strings.t(c.key)
+                    textSize = 17f
+                    setPadding(0, dpf(10), 0, 0)
+                })
+                col.addView(TextView(this).apply {
+                    text = "  ${Strings.t("before")}: ${c.before.ifBlank { "—" }}"
+                    textSize = 16f
+                })
+                val cb = CheckBox(this).apply {
+                    text = "${Strings.t("after")}: ${c.after.ifBlank { "—" }}"
+                    isChecked = true
+                    textSize = 16f
+                }
+                boxes.add(cb)
+                col.addView(cb)
+            }
+        }
         if (nameChanges)
-            lines.add("${Strings.t("filename")}: ${it.name} → $newBase.${it.ext}")
-        if (lines.isEmpty()) { doSave(it, d, newBase); return }
+            col.addView(TextView(this).apply {
+                text = "${Strings.t("filename")}: ${it.name} → $newBase.${it.ext}"
+                textSize = 16f
+                setPadding(0, dpf(10), 0, 0)
+            })
+        val scroll = ScrollView(this).apply { addView(col) }
         AlertDialog.Builder(this)
             .setTitle(Strings.t("diff_title"))
-            .setMessage(lines.joinToString("\n"))
-            .setPositiveButton(Strings.t("apply")) { _, _ -> doSave(it, d, newBase) }
-            .setNegativeButton(Strings.t("cancel"), null)
-            .show().also { dlg ->
-                dlg.findViewById<android.widget.TextView>(android.R.id.message)
-                    ?.textSize = 18f
+            .setView(scroll)
+            .setPositiveButton(Strings.t("apply")) { _, _ ->
+                val picked = changes
+                    .filterIndexed { i, _ -> boxes[i].isChecked }
+                    .map { c -> c.key }.toSet()
+                doSave(it, TagDiff.applyChanges(original, d, changes, picked),
+                    newBase)
             }
+            .setNegativeButton(Strings.t("cancel"), null)
+            .show()
     }
 
     private fun doSave(it: Item, d: TagData, newBase: String) {
