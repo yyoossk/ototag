@@ -736,8 +736,8 @@ object SearchFlow {
                 .show()
             return
         }
-        // Per-field pick: the checkbox sits on the "After" line, so
-        // unticking a change keeps the current (Before) value.
+        // Per-field pick: for each change, choose the Before value
+        // or the After value (After is preselected).
         val d = { v: Int -> (v * activity.resources.displayMetrics.density).toInt() }
         val col = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -747,34 +747,35 @@ object SearchFlow {
             text = Strings.t("pick_changes")
             textSize = 15f
         })
-        val boxes = ArrayList<android.widget.CheckBox>()
+        // The "After" radio of each change, in order.
+        val boxes = ArrayList<android.widget.RadioButton>()
         for (c in changes) {
-            if (c.key == "cover" || c.key == "lyrics") {
-                val cb = android.widget.CheckBox(activity).apply {
-                    text = "${Strings.t(c.key)}: ${Strings.t("changed")}"
-                    isChecked = true
-                    textSize = 17f
-                }
-                boxes.add(cb)
-                col.addView(cb)
-            } else {
-                col.addView(TextView(activity).apply {
-                    text = Strings.t(c.key)
-                    textSize = 17f
-                    setPadding(0, d(10), 0, 0)
-                })
-                col.addView(TextView(activity).apply {
-                    text = "  ${Strings.t("before")}: ${c.before.ifBlank { "—" }}"
-                    textSize = 16f
-                })
-                val cb = android.widget.CheckBox(activity).apply {
-                    text = "${Strings.t("after")}: ${c.after.ifBlank { "—" }}"
-                    isChecked = true
-                    textSize = 16f
-                }
-                boxes.add(cb)
-                col.addView(cb)
+            col.addView(TextView(activity).apply {
+                text = Strings.t(c.key)
+                textSize = 17f
+                setPadding(0, d(10), 0, 0)
+            })
+            val group = android.widget.RadioGroup(activity).apply {
+                orientation = LinearLayout.VERTICAL
             }
+            val beforeText = if (c.key == "cover" || c.key == "lyrics")
+                "${Strings.t("before")}: ${Strings.t(c.key)}"
+            else "${Strings.t("before")}: ${c.before.ifBlank { "—" }}"
+            val afterText = if (c.key == "cover" || c.key == "lyrics")
+                "${Strings.t("after")}: ${Strings.t(c.key)}"
+            else "${Strings.t("after")}: ${c.after.ifBlank { "—" }}"
+            group.addView(android.widget.RadioButton(activity).apply {
+                text = beforeText
+                textSize = 16f
+            })
+            val rbAfter = android.widget.RadioButton(activity).apply {
+                text = afterText
+                textSize = 16f
+                isChecked = true
+            }
+            group.addView(rbAfter)
+            boxes.add(rbAfter)
+            col.addView(group)
         }
         val scroll = android.widget.ScrollView(activity).apply { addView(col) }
         AlertDialog.Builder(activity)

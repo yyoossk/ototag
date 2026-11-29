@@ -1901,33 +1901,36 @@ fun pickRenameFieldsWin(): List<String>? {
 }
 
 /**
- * Per-field pick panel for the change preview: the checkbox sits on
- * the "After" line, so unticking a change keeps the Before value.
- * Returns the scroll pane and its checkboxes (aligned with [changes]).
+ * Per-field pick panel for the change preview: for each change, a
+ * radio pair chooses the Before value or the After value (After is
+ * preselected). Returns the scroll pane and the "After" radio of
+ * each change (aligned with [changes]).
  */
 fun diffPickPanel(changes: List<TagDiff.Change>, footer: String = ""):
-    Pair<JScrollPane, List<JCheckBox>> {
+    Pair<JScrollPane, List<JRadioButton>> {
     val panel = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
     panel.add(JLabel(Strings.t("pick_changes")).apply {
         font = font.deriveFont(14f)
     })
-    val boxes = ArrayList<JCheckBox>()
+    val boxes = ArrayList<JRadioButton>()
     for (c in changes) {
-        if (c.key == "cover" || c.key == "lyrics") {
-            val cb = JCheckBox("${Strings.t(c.key)}: ${Strings.t("changed")}", true)
-                .apply { font = font.deriveFont(16f) }
-            boxes.add(cb); panel.add(cb)
-        } else {
-            panel.add(JLabel(Strings.t(c.key)).apply {
-                font = font.deriveFont(java.awt.Font.BOLD, 16f)
-            })
-            panel.add(JLabel("  ${Strings.t("before")}: ${c.before.ifBlank { "—" }}")
-                .apply { font = font.deriveFont(15f) })
-            val cb = JCheckBox(
-                "${Strings.t("after")}: ${c.after.ifBlank { "—" }}", true)
-                .apply { font = font.deriveFont(15f) }
-            boxes.add(cb); panel.add(cb)
-        }
+        panel.add(JLabel(Strings.t(c.key)).apply {
+            font = font.deriveFont(java.awt.Font.BOLD, 16f)
+        })
+        val beforeText = if (c.key == "cover" || c.key == "lyrics")
+            "${Strings.t("before")}: ${Strings.t(c.key)}"
+        else "${Strings.t("before")}: ${c.before.ifBlank { "—" }}"
+        val afterText = if (c.key == "cover" || c.key == "lyrics")
+            "${Strings.t("after")}: ${Strings.t(c.key)}"
+        else "${Strings.t("after")}: ${c.after.ifBlank { "—" }}"
+        val group = ButtonGroup()
+        val rbBefore = JRadioButton(beforeText)
+            .apply { font = font.deriveFont(15f) }
+        val rbAfter = JRadioButton(afterText, true)
+            .apply { font = font.deriveFont(15f) }
+        group.add(rbBefore); group.add(rbAfter)
+        panel.add(rbBefore); panel.add(rbAfter)
+        boxes.add(rbAfter)
     }
     if (footer.isNotBlank())
         panel.add(JLabel(footer).apply { font = font.deriveFont(15f) })

@@ -692,34 +692,35 @@ class EditActivity : Activity() {
             text = Strings.t("pick_changes")
             textSize = 15f
         })
-        val boxes = ArrayList<CheckBox>()
+        // The "After" radio of each change, in order.
+        val boxes = ArrayList<RadioButton>()
         for (c in changes) {
-            if (c.key == "cover" || c.key == "lyrics") {
-                val cb = CheckBox(this).apply {
-                    text = "${Strings.t(c.key)}: ${Strings.t("changed")}"
-                    isChecked = true
-                    textSize = 17f
-                }
-                boxes.add(cb)
-                col.addView(cb)
-            } else {
-                col.addView(TextView(this).apply {
-                    text = Strings.t(c.key)
-                    textSize = 17f
-                    setPadding(0, dpf(10), 0, 0)
-                })
-                col.addView(TextView(this).apply {
-                    text = "  ${Strings.t("before")}: ${c.before.ifBlank { "—" }}"
-                    textSize = 16f
-                })
-                val cb = CheckBox(this).apply {
-                    text = "${Strings.t("after")}: ${c.after.ifBlank { "—" }}"
-                    isChecked = true
-                    textSize = 16f
-                }
-                boxes.add(cb)
-                col.addView(cb)
+            col.addView(TextView(this).apply {
+                text = Strings.t(c.key)
+                textSize = 17f
+                setPadding(0, dpf(10), 0, 0)
+            })
+            val group = RadioGroup(this).apply {
+                orientation = LinearLayout.VERTICAL
             }
+            val beforeText = if (c.key == "cover" || c.key == "lyrics")
+                "${Strings.t("before")}: ${Strings.t(c.key)}"
+            else "${Strings.t("before")}: ${c.before.ifBlank { "—" }}"
+            val afterText = if (c.key == "cover" || c.key == "lyrics")
+                "${Strings.t("after")}: ${Strings.t(c.key)}"
+            else "${Strings.t("after")}: ${c.after.ifBlank { "—" }}"
+            group.addView(RadioButton(this).apply {
+                text = beforeText
+                textSize = 16f
+            })
+            val rbAfter = RadioButton(this).apply {
+                text = afterText
+                textSize = 16f
+                isChecked = true
+            }
+            group.addView(rbAfter)
+            boxes.add(rbAfter)
+            col.addView(group)
         }
         if (nameChanges)
             col.addView(TextView(this).apply {
