@@ -276,9 +276,20 @@ class EditActivity : Activity() {
             text = Strings.t("save"); Ui.styleButton(this, Ui.VIOLET)
             setOnClickListener { save() }
         })
-        root.addView(btns)
-
-        setContentView(scroll)
+        // The action row is pinned below the scroll area, always
+        // visible: as the last row of the long form it sat below the
+        // lyrics field, off-screen, and looked like there was no way
+        // to confirm the edits.
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Ui.BG)
+        }
+        screen.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        btns.setPadding(40, 16, 40, 24)
+        btns.setBackgroundColor(Ui.BG)
+        screen.addView(btns)
+        setContentView(screen)
     }
 
     private fun customGenres(): List<String> = GenreList.parse(
