@@ -863,8 +863,11 @@ class MainActivity : Activity() {
         val strippedBase = if ("track" in renameFields())
             Renamer.nameFromFields(newTag, renameFields() - "track") else base
         val strippedName = if (strippedBase != base) "$strippedBase.${item.ext}" else ""
+        // The no-number choice stays even when the file already
+        // carries that name (tapping it then just closes): hiding it
+        // made the button look missing.
         val hasStrip = strippedBase != base && strippedName.isNotBlank() &&
-            strippedName != item.name && !taken(strippedName)
+            !taken(strippedName)
         // Even when the remembered fields reproduce the current name,
         // other fields could still rename the file: offer the dialog
         // whenever any field combination could change the name.
@@ -916,7 +919,9 @@ class MainActivity : Activity() {
             if (canRename)
                 actBtn(Strings.t("rename"), Ui.TEAL) { doRename(newName) }
             if (hasStrip)
-                actBtn(Strings.t("rename_no_num"), Ui.ORANGE) { doRename(strippedName) }
+                actBtn(Strings.t("rename_no_num"), Ui.ORANGE) {
+                    if (strippedName == item.name) done() else doRename(strippedName)
+                }
             actBtn(Strings.t("rename_from_tags"), Ui.MAGENTA) {
                 pickRenameFields { chosen ->
                     val built = Renamer.nameFromFields(newTag, chosen)

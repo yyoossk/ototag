@@ -1207,8 +1207,11 @@ fun applySearchTo(row: Row, label: String?, bulk: Boolean, onSkip: () -> Unit, o
                     else base
                 val strippedName = if (strippedBase != base)
                     "$strippedBase.${row.file.extension}" else ""
+                // The no-number choice stays even when the file
+                // already carries that name (picking it then just
+                // closes): hiding it made the button look missing.
                 val hasStrip = strippedBase != base && strippedName.isNotBlank() &&
-                    strippedName != row.file.name && !nameTaken(strippedName)
+                    (!nameTaken(strippedName) || strippedName == row.file.name)
                 // Offer the dialog whenever any field combination
                 // could change the name.
                 val anyBase = Renamer.nameFromFields(newTag, Renamer.NAME_FIELDS)
@@ -1263,6 +1266,8 @@ fun applySearchTo(row: Row, label: String?, bulk: Boolean, onSkip: () -> Unit, o
                 when {
                     pick !in labels.indices -> done()
                     labels[pick] == Strings.t("keep_name") -> done()
+                    labels[pick] == Strings.t("rename_no_num") &&
+                        strippedName == row.file.name -> done()
                     labels[pick] == Strings.t("rename_from_tags") -> {
                         val chosen = pickRenameFieldsWin()
                         val built = chosen?.let {
